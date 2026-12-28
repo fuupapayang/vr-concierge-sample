@@ -26,6 +26,9 @@ input{flex:1;min-width:0;padding:8px;border-radius:6px;border:1px solid #555;bac
 .label{padding:6px 8px 0;font-size:12px;color:#888}
 .examples.row{display:flex;flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;padding:6px 8px 0}
 .row button{flex-shrink:0}
+.choices.start{position:sticky;bottom:-12px;margin:0 -12px -12px;padding:8px 12px 12px;background:#111}
+.choices.start button{width:100%;padding:11px;background:#1d4ed8;font-weight:bold}
+@media(max-width:700px){#examples{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0}aside{height:60dvh!important}#stage{min-height:0}.label{display:none}}
 #voice{padding:0 8px 8px;font-size:13px;color:#aaa}
 form button{padding:8px 12px;border-radius:6px;border:0;background:#eee;color:#111}
 @media(max-width:700px){body{flex-direction:column}aside{width:auto;height:55dvh}}
@@ -173,6 +176,16 @@ function lookLater(){  // 手が止まってから、見ているものを説明
     seen = key; say(data.reply); speak(data.reply);
   }, 1200);
 }
+function greet(){  // 開いた直後の葵のあいさつ（音声は操作の前には出せないので文字だけ）
+  say('はじめまして。ご案内役の葵（あおい）です。お客様の新しい暮らしを、ご一緒に見ていきます。');
+  say('【見どころ】\n・龍の壁画があるパーティールーム\n・愛車を眺めて過ごせる空間と屋内車庫\n・テラスにつながる3階のLDK');
+  say('【ツアーの内容】\n外観 → パーティールーム → 車庫 → LDKの順に、2〜3分ほどでご案内します。ところどころで、ご希望を伺います。');
+  say('【気になる所があれば】\n・画面をなぞると見回せます。手を止めるとご説明します\n・丸い目印を押すと移動します\n・下のボタンで設計思想や材質を聞けます\n・「止めて」「続けて」でツアーを調整できます');
+  const box = document.createElement('div'); box.className = 'choices start';
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'ツアーを始める';
+  b.onclick = () => { form.m.value = b.textContent; box.remove(); form.requestSubmit(); };
+  box.append(b); log.append(box); log.scrollTop = 0;
+}
 document.querySelector('#mode').onclick = e => {
   const next = e.target.dataset.mode; if (!next || next === mode) return;
   mode = next; stop(); closeQuestions(); rest = []; seen = null;
@@ -213,7 +226,7 @@ async function runTour(mine){
   if (answers.length) say('お伺いした内容:\n' + answers.join('\n'));
 }
 let answers = [];  // お客様が選んだ内容
-const closeQuestions = () => log.querySelectorAll('.choices button').forEach(b => b.disabled = true);
+const closeQuestions = () => log.querySelectorAll('.choices:not(.start) button').forEach(b => b.disabled = true);
 async function showQuestion(q, mine){
   say(q.ask);
   const box = document.createElement('div'); box.className = 'choices';
@@ -265,7 +278,7 @@ document.querySelectorAll('.examples').forEach(box => box.onclick = e => {
 Promise.all(['scene.json', 'tour.json', 'guide.json'].map(u => fetch(u).then(r => r.json()))).then(([s, t, g]) => {
   engine = makeEngine(s, t, g);
   views = Object.fromEntries(s.views.map(v => [v.id, v]));
-  say('内覧のご案内をします。「家を案内して」「車庫を紹介して」などと話しかけてください。');
+  greet();
   goto(s.views[0].id);
 });
 </script></body></html>
