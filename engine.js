@@ -98,7 +98,7 @@ function makeEngine(scene, TOUR, GUIDE) {
     const plain = reply => ({reply, actions: [], by: 'rules'});
     if (/止め|とめ|ストップ|待って/.test(text)) return plain('止めました。');
     const speed = /ゆっくり|そっと/.test(text) ? 'slow' : /速く|早く|さっと|素早/.test(text) ? 'fast' : null;
-    if (/名前|あなたは(誰|だれ)|自己紹介/.test(text)) return {reply: 'ご案内役の葵（あおい）と申します。気になる所は何でも聞いてください。', actions: [], speak: true, by: 'rules'};
+    if (/名前|あなたは(誰|だれ)|自己紹介/.test(text)) return {reply: 'ご案内役の健（けん）と申します。気になる所は何でも聞いてください。', actions: [], speak: true, by: 'rules'};
     if (/価格|値段|費用|いくら|坪|平米|面積|広さ|間取り図/.test(text)) return plain('価格や広さなどは、担当者に確認してご案内します。');
     for (const [topic, , pattern] of TOPICS) {
       if (!pattern.test(text)) continue;

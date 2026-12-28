@@ -27,7 +27,9 @@ input{flex:1;min-width:0;padding:8px;border-radius:6px;border:1px solid #555;bac
 .examples.row{display:flex;flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;padding:6px 8px 0}
 .row button{flex-shrink:0}
 .choices.start{position:sticky;bottom:-12px;margin:0 -12px -12px;padding:8px 12px 12px;background:#111}
-.choices.start button{width:100%;padding:11px;background:#1d4ed8;font-weight:bold}
+.choices.start button{flex:1;padding:11px 4px;margin:0 3px;background:#1d4ed8;font-weight:bold}
+.choices.start{display:flex}
+.choices.start button.hear{background:#333}
 @media(max-width:700px){#examples{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0}aside{height:60dvh!important}#stage{min-height:0}.label{display:none}}
 #voice{padding:0 8px 8px;font-size:13px;color:#aaa}
 form button{padding:8px 12px;border-radius:6px;border:0;background:#eee;color:#111}
@@ -176,15 +178,17 @@ function lookLater(){  // 手が止まってから、見ているものを説明
     seen = key; say(data.reply); speak(data.reply);
   }, 1200);
 }
-function greet(){  // 開いた直後の葵のあいさつ（音声は操作の前には出せないので文字だけ）
-  say('はじめまして。ご案内役の葵（あおい）です。お客様の新しい暮らしを、ご一緒に見ていきます。');
+function greet(){  // 開いた直後の健のあいさつ。自動再生が止められる環境ではボタンで聞く
+  say('はじめまして。ご案内役の健（けん）です。お客様の新しい暮らしを、ご一緒に見ていきます。');
   say('【見どころ】\n・龍の壁画があるパーティールーム\n・愛車を眺めて過ごせる空間と屋内車庫\n・テラスにつながる3階のLDK');
   say('【ツアーの内容】\n外観 → パーティールーム → 車庫 → LDKの順に、2〜3分ほどでご案内します。ところどころで、ご希望を伺います。');
   say('【気になる所があれば】\n・画面をなぞると見回せます。手を止めるとご説明します\n・丸い目印を押すと移動します\n・下のボタンで設計思想や材質を聞けます\n・「止めて」「続けて」でツアーを調整できます');
   const box = document.createElement('div'); box.className = 'choices start';
   const b = document.createElement('button'); b.type = 'button'; b.textContent = 'ツアーを始める';
   b.onclick = () => { form.m.value = b.textContent; box.remove(); form.requestSubmit(); };
-  box.append(b); log.append(box); log.scrollTop = 0;
+  const hear = document.createElement('button'); hear.type = 'button'; hear.className = 'hear'; hear.textContent = '🔊 自己紹介を聞く';
+  hear.onclick = () => { stop(); voice.checked = true; introduce(); };
+  box.append(hear, b); log.append(box); log.scrollTop = 0;
 }
 document.querySelector('#mode').onclick = e => {
   const next = e.target.dataset.mode; if (!next || next === mode) return;
@@ -192,12 +196,34 @@ document.querySelector('#mode').onclick = e => {
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
   say(e.target.textContent + 'に切り替えました。'); lookLater();
 };
-function stop(){ clearTimeout(lookTimer); motion++; window.speechSynthesis?.cancel(); }
+function stop(){ clearTimeout(lookTimer); motion++; hush(); }
+let voices = {}, finish = () => {};  // voices: 画面に出る文 → 健の音声ファイル
+const player = new Audio();  // 1つを使い回す（スマホは操作で許可された要素しか鳴らせない）
+function hush(){ player.pause(); window.speechSynthesis?.cancel(); finish(); }
+function play(file){  // 鳴り終わるか止められるまで待つ。鳴らせないときは失敗を返す
+  hush();
+  return new Promise((done, fail) => {
+    finish = done; player.onended = done; player.src = 'voice/' + file;
+    player.play().catch(fail);
+  });
+}
+async function introduce(){
+  const mine = motion;
+  for (let i = 0; voices['greeting' + i] && mine === motion && voice.checked; i++){
+    try { await play(voices['greeting' + i]); } catch { return; }
+    if (mine === motion) await sleep(300);
+  }
+}
+document.addEventListener('click', () => {  // 最初の操作で音を出せるようにする
+  player.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+  player.play().catch(() => {});
+}, {once: true, capture: true});
 const voice = document.querySelector('#voice input');
-voice.onchange = () => { if (!voice.checked) window.speechSynthesis?.cancel(); };
+voice.onchange = () => { if (!voice.checked) hush(); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function speak(text){  // 読み終わるまで待つ。音声なしのときは読む時間だけ待つ
   const read = Math.max(2500, text.length * 130);
+  if (voice.checked && voices[text]) return play(voices[text]).catch(() => sleep(read));
   if (!voice.checked || !window.speechSynthesis) return sleep(read);
   return new Promise(done => {
     const u = new SpeechSynthesisUtterance(text.replaceAll('LDK', 'エルディーケー'));
@@ -222,8 +248,10 @@ async function runTour(mine){
     await sleep(500);
   }
   if (mine !== motion) return;
-  say('ご案内は以上です。気になる場所があれば話しかけてください。');
+  const end = 'ご案内は以上です。気になる場所があれば話しかけてください。';
+  say(end);
   if (answers.length) say('お伺いした内容:\n' + answers.join('\n'));
+  speak(end);
 }
 let answers = [];  // お客様が選んだ内容
 const closeQuestions = () => log.querySelectorAll('.choices:not(.start) button').forEach(b => b.disabled = true);
@@ -280,5 +308,6 @@ Promise.all(['scene.json', 'tour.json', 'guide.json'].map(u => fetch(u).then(r =
   views = Object.fromEntries(s.views.map(v => [v.id, v]));
   greet();
   goto(s.views[0].id);
+  fetch('voice/map.json').then(r => r.json()).then(m => { voices = m; introduce(); }).catch(() => {});
 });
 </script></body></html>
