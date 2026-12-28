@@ -64,6 +64,7 @@ function makeEngine(scene, TOUR, GUIDE) {
         }
         steps.push(step(n, say, yaw, pitch, fov)); used++;
       }
+      if (!used) steps.push(step(n, ...script[0]));  // 話が済んでいる場所も飛ばさない
       if (mode === 'sales' && named && (i + 1 === names.length || areaOf(names[i + 1]) !== area)) {
         const [ask, choices] = TOUR.asks[area];
         steps.push({ask, area: LABELS[area], choices: choices.map(c => ({label: c[0], ...step(c[2], c[1], c[3], c[4], c[5])}))});
