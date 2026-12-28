@@ -41,33 +41,26 @@ function makeEngine(scene, TOUR, GUIDE) {
   const facts = key => { const s = GUIDE.subjects[key]; return `${s.name}。${s.material[0]}${s.design[0]}`; };
   function look(current, yaw, pitch, mode) {
     const key = focus(current, yaw, pitch);
-    return {reply: !key ? '' : mode === 'sales' ? explain(key, mode) : facts(key), subject: key, speak: true};
+    const replies = !key ? [] : mode === 'sales' ? ['intro', 'comfort', 'design', 'material'].map(t => explain(key, mode, t))
+      : [facts(key), explain(key, mode, 'comfort'), explain(key, mode)];
+    return {reply: replies[0] || '', replies, subject: key, speak: true};
   }
-  const step = (name, say, yaw, pitch, fov) => ({view: BY_NAME[name].id, say, yaw, pitch, fov});
+  function step(name, say, start, end, pitch, fov) {  // start から end へ、話しながら見渡す
+    const view = BY_NAME[name].id;
+    return {view, say, yaw: start, to: end, pitch, fov, subject: focus(view, (start + end) / 2, pitch, 60)};
+  }
   function tour(value, mode) {
     const named = has(TOUR.tours, value);
     const names = named ? TOUR.tours[value] : [BY_ID[value].name];
     const label = named ? LABELS[value] : BY_ID[value].name.replace('パーディ', 'パーティー');
-    const steps = [], told = new Set();
+    const steps = [];
     names.forEach((n, i) => {
-      const area = areaOf(n), script = TOUR.views[n];
-      const limit = !named ? script.length : names.filter(m => areaOf(m) === area).length === 1 ? 2 : 1;
-      let used = 0;
-      for (const [index, [, yaw, pitch, fov]] of script.entries()) {
-        if (used === limit) break;
-        let say;
-        if (mode === 'sales') say = TOUR.sales_views[n][index];
-        else {
-          const key = focus(BY_NAME[n].id, yaw, pitch, 180);
-          if (told.has(key)) continue;
-          told.add(key); say = facts(key);
-        }
-        steps.push(step(n, say, yaw, pitch, fov)); used++;
-      }
-      if (!used) steps.push(step(n, ...script[0]));  // 話が済んでいる場所も飛ばさない
+      const area = areaOf(n);
+      for (const [explained, sold, start, end, pitch, fov] of TOUR.views[n])
+        steps.push(step(n, mode === 'sales' ? sold : explained, start, end, pitch, fov));
       if (mode === 'sales' && named && (i + 1 === names.length || areaOf(names[i + 1]) !== area)) {
         const [ask, choices] = TOUR.asks[area];
-        steps.push({ask, area: LABELS[area], choices: choices.map(c => ({label: c[0], ...step(c[2], c[1], c[3], c[4], c[5])}))});
+        steps.push({ask, area: LABELS[area], choices: choices.map(c => ({label: c[0], ...step(c[2], c[1], c[3] - 7, c[3] + 7, c[4], c[5])}))});
       }
     });
     const reply = mode === 'sales' && has(TOUR.sales_intro, value) ? TOUR.sales_intro[value] : null;

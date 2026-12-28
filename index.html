@@ -162,7 +162,7 @@ async function act({type, value, speed, deg}){
   return value === 'around' ? animate(12000 * (speed === 'slow' ? 2.5 : scale), dy, dp, 0, false)
                             : animate((value === 'back' ? 1400 : 900) * scale * time, dy * k, dp * k, 0, true);
 }
-let mode = 'sales', lookTimer, seen;
+let mode = 'sales', lookTimer, told = {};  // told: 被写体ごとの説明した回数
 let engine;
 const post = async body => {
   const b = {current: current.id, yaw, pitch, mode, ...body};
@@ -173,15 +173,16 @@ function lookLater(){  // 手が止まってから、見ているものを説明
   lookTimer = setTimeout(async () => {
     if (drag) return;
     const mine = motion, data = await post({message: '', look: true}).catch(() => null);
-    const key = data && current.id + data.subject;
-    if (mine !== motion || !data?.reply || key === seen) return;
-    seen = key; say(data.reply); speak(data.reply);
+    if (mine !== motion || !data?.replies) return;
+    const count = told[data.subject] || 0, text = data.replies[count];  // 同じ話は繰り返さない
+    if (!text) return;
+    told[data.subject] = count + 1; say(text); speak(text);
   }, 1200);
 }
 function greet(){  // 開いた直後の健のあいさつ。自動再生が止められる環境ではボタンで聞く
   say('はじめまして。ご案内役の健（けん）です。お客様の新しい暮らしを、ご一緒に見ていきます。');
   say('【見どころ】\n・龍の壁画があるパーティールーム\n・愛車を眺めて過ごせる空間と屋内車庫\n・テラスにつながる3階のLDK');
-  say('【ツアーの内容】\n外観 → パーティールーム → 車庫 → LDKの順に、2〜3分ほどでご案内します。ところどころで、ご希望を伺います。');
+  say('【ツアーの内容】\n外観 → パーティールーム → 車庫 → LDKの順に、5分ほどでご案内します。ところどころで、ご希望を伺います。');
   say('【気になる所があれば】\n・画面をなぞると見回せます。手を止めるとご説明します\n・丸い目印を押すと移動します\n・下のボタンで設計思想や材質を聞けます\n・「止めて」「続けて」でツアーを調整できます');
   const box = document.createElement('div'); box.className = 'choices start';
   const b = document.createElement('button'); b.type = 'button'; b.textContent = 'ツアーを始める';
@@ -192,7 +193,7 @@ function greet(){  // 開いた直後の健のあいさつ。自動再生が止�
 }
 document.querySelector('#mode').onclick = e => {
   const next = e.target.dataset.mode; if (!next || next === mode) return;
-  mode = next; stop(); closeQuestions(); rest = []; seen = null;
+  mode = next; stop(); closeQuestions(); rest = []; told = {};
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
   say(e.target.textContent + 'に切り替えました。'); lookLater();
 };
@@ -238,14 +239,20 @@ async function runTour(mine){
   while (rest.length && mine === motion){
     const s = rest[0];
     if (s.ask){ rest.shift(); return showQuestion(s, mine); }  // 答えが選ばれるまで待つ
-    if (current.id !== s.view) await goto(s.view);
+    const nearest = d => (d % 360 + 540) % 360 - 180;  // 近いほうに回る
+    if (current.id !== s.view){
+      await goto(s.view);
+      if (mine !== motion) return;
+      [yaw, pitch, fov] = [s.yaw, s.pitch, s.fov]; draw();
+    } else await animate(1600, nearest(s.yaw - yaw), s.pitch - pitch, s.fov - fov, true);
     if (mine !== motion) return;
     say(s.say);
-    const turn = ((s.yaw - yaw) % 360 + 540) % 360 - 180;  // 近いほうに回る
-    await Promise.all([animate(2200, turn, s.pitch - pitch, s.fov - fov, true), speak(s.say)]);
-    if (mine !== motion) return;
+    if (s.subject) told[s.subject] ||= 1;
+    const started = Date.now();  // 話している間、ゆっくり見渡し続ける
+    await Promise.all([animate(Math.max(3000, s.say.length * 170), nearest(s.to - s.yaw), 0, 0, false), speak(s.say)]);
+    if (mine !== motion){ if (Date.now() - started > s.say.length * 90) rest.shift(); return; }  // 半分以上聞いた文は繰り返さない
     rest.shift();
-    await sleep(500);
+    await sleep(300);
   }
   if (mine !== motion) return;
   const end = 'ご案内は以上です。気になる場所があれば話しかけてください。';
@@ -288,7 +295,7 @@ form.onsubmit = async e => {
     const data = await post({message});
     say(data.reply);
     if (data.steps){
-      closeQuestions(); answers = []; rest = data.steps;
+      closeQuestions(); answers = []; told = {}; rest = data.steps;
       await speak(data.reply);
       return await runTour(mine);
     }
