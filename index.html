@@ -231,8 +231,42 @@ function invite(key){
   }
   log.append(box); log.scrollTop = log.scrollHeight;
 }
+const reactions = {
+  "中庭でくつろぐ": "いいですね。中庭で、ほっとひと息。",
+  "車の出し入れ": "そうですよね。毎日の出し入れは大事ですよね。",
+  "外からの視線": "ええ、外からの視線、気になりますよね。",
+  "お客様と食事": "素敵ですね。大切な方を招いてのお食事ですね。",
+  "愛車を眺める": "いいですね。ふと目をやると、そこに愛車がある。",
+  "趣味の品を飾る": "素敵ですね。お気に入りを、毎日眺められたら嬉しいですよね。",
+  "1台": "一台ですね。",
+  "2台": "二台お持ちなんですね。",
+  "3台以上": "三台以上ですね。",
+  "家族でくつろぐ": "いいですね。ご家族で、のんびりと。",
+  "料理を楽しむ": "お料理がお好きなんですね。",
+  "みんなで食事": "素敵ですね。みんなで食卓を囲む時間ですね。",
+  "外観": "はい、おまかせください。",
+  "パーティールーム": "では、私のおすすめをご紹介しますね。",
+  "車庫": "かしこまりました。",
+  "3階のLDK": "それでは、こちらをご覧ください。",
+  "中庭でひと息": "いいですね。中庭で、ほっとひと息。",
+  "ソファで映画": "いいですね。ご家族で、のんびりと。",
+  "一緒に料理": "お料理がお好きなんですね。",
+  "友人と食事": "素敵ですね。大切な方を招いてのお食事ですね。",
+  "車を眺める": "いいですね。ふと目をやると、そこに愛車がある。",
+  "コレクションを飾る": "素敵ですね。お気に入りを、毎日眺められたら嬉しいですよね。"
+};
+async function acknowledge(label, mine){
+  const line = reactions[label];
+  if (!line || mine !== motion) return;
+  say(line);
+  if (voice.checked && voices[line]) await speak(line);
+  else await sleep(Math.max(800,line.length*75));
+  if (mine === motion) await sleep(220);
+}
 async function visitChoice(key, mine){
   const [label,,name,y,p,detail,line] = destinations[key];
+  await acknowledge(label, mine);
+  if (mine !== motion) return;
   const view = Object.values(views).find(v => v.name === name);
   if (current.id !== view.id) await goto(view.id);
   if (mine !== motion) return;
@@ -459,17 +493,21 @@ async function showQuestion(q, mine){
   const box = document.createElement('div'); box.className = 'choices';
   const add = (label, choice) => {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-    b.onclick = () => {
+    b.onclick = async () => {
       stop(); closeQuestions(); say(label, true);
       if (choice?.path){
-        say(choice.bridge);
         favorite = {label, scene:choice.path[0]};
         rest.unshift(...choice.path);
       } else if (choice) rest.unshift(choice);
       else if (q.standard) rest.unshift(...q.standard);
       const mine = motion;
-      if (choice?.bridge) sleep(1800).then(() => runTour(mine));
-      else runTour(mine);
+      await acknowledge(choice ? label : q.area, mine);
+      if (mine !== motion) return;
+      if (choice?.bridge) {
+        say(choice.bridge);
+        await sleep(1600);
+      }
+      if (mine === motion) runTour(mine);
     };
     box.append(b);
   };
