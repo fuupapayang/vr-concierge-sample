@@ -34,9 +34,15 @@ input{flex:1;min-width:0;padding:8px;border-radius:6px;border:1px solid #555;bac
 #voice{padding:0 8px 8px;font-size:13px;color:#aaa}
 form button{padding:8px 12px;border-radius:6px;border:0;background:#eee;color:#111}
 @media(max-width:700px){body{flex-direction:column}aside{width:auto;height:55dvh}}
+#concierge{display:flex;align-items:center;gap:12px;padding:12px 14px 6px;flex:none}
+#concierge img{width:72px;height:72px;border-radius:50%;box-shadow:0 0 0 1px #ffffff50}
+#concierge small{display:block;color:#ccc;font-size:12px;letter-spacing:.06em}
+#concierge strong{font-size:19px;font-weight:600}
+@media(max-width:700px){#concierge{position:absolute;right:10px;top:10px;z-index:3;padding:0;pointer-events:none}#concierge img{width:48px;height:48px}#concierge div{display:none}}
 </style></head><body>
 <div id="stage"><canvas></canvas><div id="name"></div><div id="spots"></div></div>
-<aside><div id="mode"><button type="button" data-mode="explain" aria-pressed="false">説明モード</button><button type="button" data-mode="sales" aria-pressed="true">セールスモード</button></div>
+<aside><header id="concierge"><img src="images/ken.jpg" width="72" height="72" alt="案内役の健"><div><small>VRコンシェルジュ</small><strong>健</strong>（けん）</div></header>
+<div id="mode"><button type="button" data-mode="explain" aria-pressed="false">説明モード</button><button type="button" data-mode="sales" aria-pressed="true">セールスモード</button></div>
 <div id="log" aria-live="polite"></div>
 <div class="examples"><div class="label">見ている場所について聞く（説明文はサンプルです）</div></div>
 <div class="examples row"><button type="button">設計思想</button><button type="button">材質</button><button type="button">快適性・暮らしやすさ</button></div>
@@ -92,7 +98,7 @@ async function goto(id){
   document.querySelector('#name').textContent = view.name;
   spots.replaceChildren(...view.nav.map(n => {
     const b = document.createElement('button'); b.className = 'spot'; b.textContent = views[n].name;
-    b.onclick = () => { stop(); goto(n).then(lookLater); }; b.dataset.id = n; return b;
+    b.onclick = () => { explore(); const mine = motion; goto(n).then(() => { if (mine === motion) lookLater(); }); }; b.dataset.id = n; return b;
   }));
   draw();
 }
@@ -124,15 +130,21 @@ function draw(){
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 let drag, moved;
-canvas.onpointerdown = e => { stop(); moved = false; drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerdown = e => { moved = false; drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointerup = canvas.onpointercancel = () => { if (drag && moved) lookLater(); drag = null; };
 canvas.onpointermove = e => {
   if (!drag) return;
+  if (!moved) {
+    if (Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 5) return;
+    explore();
+  }
   yaw -= (e.clientX - drag[0]) * fov / canvas.clientHeight;
   pitch = clamp(pitch + (e.clientY - drag[1]) * fov / canvas.clientHeight, -85, 85);
   drag = [e.clientX, e.clientY]; moved = true; draw();
 };
-canvas.addEventListener('wheel', e => { e.preventDefault(); stop(); fov = clamp(fov + e.deltaY * 0.05, 35, 105); draw(); lookLater(); }, {passive:false});
+canvas.addEventListener('wheel', e => { e.preventDefault(); const next = clamp(fov + e.deltaY * 0.05, 35, 105);
+  if (next === fov) return;
+  explore(); fov = next; draw(); lookLater(); }, {passive:false});
 new ResizeObserver(draw).observe(canvas);
 
 function animate(ms, dy, dp, df, ease){
@@ -168,22 +180,117 @@ const post = async body => {
   const b = {current: current.id, yaw, pitch, mode, ...body};
   return b.look ? engine.look(b.current, b.yaw, b.pitch, b.mode) : engine.respond(b.message, b.current, b.mode, b.yaw, b.pitch);
 };
+let pauses = {}, playingFile, pauseTimer, lastFocus;
+function explore(){
+  dismissInvitation();
+  clearTimeout(lookTimer);
+  motion++;
+  if (pauseTimer || player.paused) return;
+  const at = pauses[playingFile]?.find(t => t > player.currentTime);
+  if (at == null) return;
+  pauseTimer = setInterval(() => {
+    if (player.paused || player.currentTime >= at) {
+      clearInterval(pauseTimer); pauseTimer = null;
+      if (!player.paused && player.currentTime < at + 0.12) { player.pause(); finish(); }
+    }
+  }, 35);
+}
+// 画像で確認した位置へ、お客様が選んだときだけ移動する。
+const destinations = {
+  terrace: ['中庭でひと息', /中庭|外で|コーヒー|パラソル/, '外観05', -20, -3, 'パラソルの下から、白い壁に映える緑を眺めてみましょう。', '休日の朝は、ここでコーヒーはいかがですか。'],
+  sofa: ['ソファで映画', /映画|ソファ|室内|リビング/, '3FLDK1', 65, -8, '今度は座る側から。少し左に見回すと、大きな画面も見えますよ。', '休日は、足を伸ばして映画はいかがですか。'],
+  kitchen: ['一緒に料理', /料理|キッチン|お菓子/, '3FLDK2', 75, -10, 'カウンターの向こうに立つ人の顔が見える配置ですね。', 'お子様と並んでお菓子作りはいかがですか。'],
+  dragon: ['友人と食事', /友人|友達|食事|会食|龍/, '1Fパーディールーム1', 80, 5, '席に着いたとき、まず目に飛び込んでくるのがこの壁です。', '龍を話題に、会食がはずむ夜はいかがですか。'],
+  carshow: ['車を眺める', /車|ガレージ/, '1Fパーディールーム2', -5, -8, '赤い車のすぐ横に、食卓が見えますね。', '愛車を眺めながら、夕食をとれる暮らしです。'],
+  armor: ['コレクションを飾る', /飾|甲冑|コレクション/, '1Fパーディールーム3', 108, -3, 'こちらは金色の背景。飾るものが変わると、部屋の印象も変わりそうですね。', '季節ごとに飾り替える楽しみはいかがですか。']
+};
+let invitation, previousChoice;
+const offered = new Set();
+function dismissInvitation(){
+  invitation?.box.remove();
+  invitation = null;
+}
+function invite(key){
+  if (mode !== 'sales' || log.querySelector('.choices:not(.start) button:enabled')) return;
+  const group = ['dragon','dining1','dining3','kitchen','piano'].includes(key) ? 'meal'
+    : ['armor','carshow','cars','shutter','annex'].includes(key) ? 'hobby' : 'relax';
+  if (offered.has(group)) return;
+  const [question, ...keys] = {
+    relax:['少し時間ができたら、どちらで過ごしたいですか？','terrace','sofa'],
+    meal:['人を招くなら、どの時間が楽しみですか？','kitchen','dragon'],
+    hobby:['お好きなものを部屋の主役にするなら、どちらでしょう？','carshow','armor']
+  }[group];
+  offered.add(group);
+  const box = document.createElement('div'); box.className = 'choices';
+  box.append(question, document.createElement('br'));
+  invitation = {box, keys, question};
+  for (const k of keys){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = destinations[k][0];
+    b.onclick = () => { form.m.value = b.textContent; form.requestSubmit(); };
+    box.append(b);
+  }
+  log.append(box); log.scrollTop = log.scrollHeight;
+}
+async function visitChoice(key, mine){
+  const [label,,name,y,p,detail,line] = destinations[key];
+  const view = Object.values(views).find(v => v.name === name);
+  if (current.id !== view.id) await goto(view.id);
+  if (mine !== motion) return;
+  await animate(950, ((y-yaw)%360+540)%360-180, p-pitch, 72-fov, true);
+  if (mine !== motion) return;
+  const connections = {
+    terrace: 'さっきの中庭でひと息ついたら、今度はこちらへ。',
+    sofa: '映画を楽しむ前に、こちらにも寄ってみましょう。',
+    kitchen: 'お料理ができるまでの時間に、こんな過ごし方もあります。',
+    dragon: '食事のあと、少し場所を変えてみましょうか。',
+    carshow: '愛車を眺めたあとは、少し雰囲気を変えてみましょう。',
+    armor: '金色が印象的な先ほどの一角から、こちらへ移りましょう。'
+  };
+  const prefix = previousChoice && previousChoice !== key ? connections[previousChoice] : '';
+  previousChoice = lastFocus = key;
+  say(prefix + detail);
+  const recorded = Object.keys(voices).find(t => t.endsWith(line));
+  if (!heardLines.has(line)){
+    heardLines.add(line); say(line);
+    if (recorded) await speak(recorded);
+  }
+  if (mine === motion && rest.length) say('もう少し見回しても、「続けて」でツアーに戻っても大丈夫です。');
+}
+const heardLines = new Set();
+const bodyText = t => t.replace(/^【[^】]*】/, '');
 function lookLater(){  // 手が止まってから、見ているものを説明する
   clearTimeout(lookTimer);
   lookTimer = setTimeout(async () => {
-    if (drag) return;
+    if (drag && moved) return;
     const mine = motion, data = await post({message: '', look: true}).catch(() => null);
     if (mine !== motion || !data?.replies) return;
-    const count = told[data.subject] || 0, text = data.replies[count];  // 同じ話は繰り返さない
+    if (!data.subject) { lastFocus = null; return; }
+    if (lastFocus === data.subject) return;
+    // 視点を変えたら古い候補は読み上げない。
+    const deadline = Date.now() + 20000;
+    while (voice.checked && (!player.paused || window.speechSynthesis?.speaking)) {
+      if (mine !== motion || Date.now() > deadline) return;
+      await sleep(80);
+    }
+    await sleep(300);
+    if (mine !== motion || (drag && moved)) return;
+    lastFocus = data.subject;
+    let count = told[data.subject] || 0;
+    while (data.replies[count] && heardLines.has(bodyText(data.replies[count]))) count++;
+    const text = data.replies[count];
     if (!text) return;
-    told[data.subject] = count + 1; say(text); speak(text);
+    told[data.subject] = count + 1;
+    heardLines.add(bodyText(text)); say(bodyText(text));
+    // 手動で見回した先では健の録音があるときだけ読み上げる。
+    if (voices[text]) await speak(text);
+    if (mine === motion) invite(data.subject);
   }, 1200);
 }
 function greet(){  // 開いた直後の健のあいさつ。自動再生が止められる環境ではボタンで聞く
   say('はじめまして。ご案内役の健（けん）です。お客様の新しい暮らしを、ご一緒に見ていきます。');
   say('【見どころ】\n・龍の壁画があるパーティールーム\n・愛車を眺めて過ごせる空間と屋内車庫\n・テラスにつながる3階のLDK');
   say('【ツアーの内容】\n外観 → パーティールーム → 車庫 → LDKの順に、5分ほどでご案内します。ところどころで、ご希望を伺います。');
-  say('【気になる所があれば】\n・画面をなぞると見回せます。手を止めるとご説明します\n・丸い目印を押すと移動します\n・下のボタンで設計思想や材質を聞けます\n・「止めて」「続けて」でツアーを調整できます');
+  say('【気になる所があれば】\n・ご案内の途中でも、気になるところを画面の真ん中に合わせてみてください。そこで少しお話しします。\n・丸い目印を押すと移動します\n・下のボタンで設計思想や材質を聞けます\n・「止めて」「続けて」でツアーを調整できます');
   const box = document.createElement('div'); box.className = 'choices start';
   const b = document.createElement('button'); b.type = 'button'; b.textContent = 'ツアーを始める';
   b.onclick = () => { form.m.value = b.textContent; box.remove(); form.requestSubmit(); };
@@ -197,14 +304,14 @@ document.querySelector('#mode').onclick = e => {
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
   say(e.target.textContent + 'に切り替えました。'); lookLater();
 };
-function stop(){ clearTimeout(lookTimer); motion++; hush(); }
+function stop(){ dismissInvitation(); lastFocus = null; clearTimeout(lookTimer); motion++; hush(); }
 let voices = {}, finish = () => {};  // voices: 画面に出る文 → 健の音声ファイル
 const player = new Audio();  // 1つを使い回す（スマホは操作で許可された要素しか鳴らせない）
-function hush(){ player.pause(); window.speechSynthesis?.cancel(); finish(); }
+function hush(){ clearInterval(pauseTimer); pauseTimer = null; player.pause(); window.speechSynthesis?.cancel(); finish(); }
 function play(file){  // 鳴り終わるか止められるまで待つ。鳴らせないときは失敗を返す
   hush();
   return new Promise((done, fail) => {
-    finish = done; player.onended = done; player.src = 'voice/' + file;
+    playingFile = file; finish = done; player.onended = done; player.src = 'voice/' + file;
     player.play().catch(fail);
   });
 }
@@ -216,6 +323,7 @@ async function introduce(){
   }
 }
 document.addEventListener('click', () => {  // 最初の操作で音を出せるようにする
+  if (!player.paused || playingFile) return;
   player.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
   player.play().catch(() => {});
 }, {once: true, capture: true});
@@ -225,14 +333,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function speak(text){  // 読み終わるまで待つ。音声なしのときは読む時間だけ待つ
   const read = Math.max(2500, text.length * 130);
   if (voice.checked && voices[text]) return play(voices[text]).catch(() => sleep(read));
-  if (!voice.checked || !window.speechSynthesis) return sleep(read);
-  return new Promise(done => {
-    const u = new SpeechSynthesisUtterance(text.replaceAll('LDK', 'エルディーケー'));
-    const start = Date.now(), mine = motion;  // 音が出ずにすぐ終わる環境では、読む時間だけ待つ
-    u.lang = 'ja-JP'; u.onend = u.onerror = () => Date.now() - start > 1000 || mine !== motion ? done() : setTimeout(done, read);
-    window.utterance = u;
-    speechSynthesis.speak(u); setTimeout(done, read * 2 + 3000);  // 終了が通知されない環境への備え
-  });
+  return sleep(read);
+
 }
 let rest = [];  // まだ話していない案内（「続けて」で再開する）
 async function runTour(mine){
@@ -246,11 +348,11 @@ async function runTour(mine){
       [yaw, pitch, fov] = [s.yaw, s.pitch, s.fov]; draw();
     } else await animate(1600, nearest(s.yaw - yaw), s.pitch - pitch, s.fov - fov, true);
     if (mine !== motion) return;
-    say(s.say);
+    heardLines.add(bodyText(s.say)); say(s.say);
     if (s.subject) told[s.subject] ||= 1;
     const started = Date.now();  // 話している間、ゆっくり見渡し続ける
     await Promise.all([animate(Math.max(3000, s.say.length * 170), nearest(s.to - s.yaw), 0, 0, false), speak(s.say)]);
-    if (mine !== motion){ if (Date.now() - started > s.say.length * 90) rest.shift(); return; }  // 半分以上聞いた文は繰り返さない
+    if (mine !== motion){ if (rest[0] === s && (Date.now() - started > s.say.length * 90 || player.ended)) rest.shift(); return; }  // 半分以上聞いた文は繰り返さない
     rest.shift();
     await sleep(300);
   }
@@ -287,15 +389,24 @@ const log = document.querySelector('#log'), form = document.querySelector('form'
 form.onsubmit = async e => {
   e.preventDefault();
   const message = form.m.value.trim(); if (!message) return;
+  const choice = invitation?.keys.find(k => destinations[k][0] === message || destinations[k][1].test(message) && !/案内|止め|続け|材質|設計|移動|見せ|ない|ません/.test(message));
+  if (choice) say(invitation.question);
   form.m.value = ''; say(message, true);
   stop();  // 新しい発言が来たら、いまの動きと読み上げを止める
   const mine = motion;
+  if (choice) {
+    try { await visitChoice(choice, mine); }
+    catch { if (mine === motion) say('景色を読み込めませんでした。もう一度お試しください。'); }
+    return;
+  }
   if (rest.length && /続き|続け|つづ|再開/.test(message)) return runTour(mine);
   try {
     const data = await post({message});
+    if (mine !== motion) return;
     say(data.reply);
     if (data.steps){
-      closeQuestions(); answers = []; told = {}; rest = data.steps;
+      closeQuestions(); answers = []; told = {}; rest = data.steps; offered.clear(); heardLines.clear(); previousChoice = null;
+      say('気になるところがあれば、画面をなぞって自由に見回してみてください。「続けて」でツアーに戻れます。');
       await speak(data.reply);
       return await runTour(mine);
     }
@@ -315,6 +426,7 @@ Promise.all(['scene.json', 'tour.json', 'guide.json'].map(u => fetch(u).then(r =
   views = Object.fromEntries(s.views.map(v => [v.id, v]));
   greet();
   goto(s.views[0].id);
-  fetch('voice/map.json').then(r => r.json()).then(m => { voices = m; introduce(); }).catch(() => {});
+  fetch('voice/pauses.json').then(r => r.json()).then(m => { pauses = m; }).catch(() => {});
+  fetch('voice/map.json').then(r => r.json()).then(m => { voices = m; if (!motion) introduce(); }).catch(() => {});
 });
 </script></body></html>

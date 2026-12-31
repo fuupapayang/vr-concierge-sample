@@ -36,7 +36,7 @@ function makeEngine(scene, TOUR, GUIDE) {
   function explain(key, mode, topic = 'intro') {
     const s = GUIDE.subjects[key];
     const found = TOPICS.find(t => t[0] === topic);
-    return `【${s.name}${found ? '｜' + found[1] : ''}】${s[topic][mode === 'sales' ? 1 : 0]}`;
+    return `【${s.name}${found ? '｜' + found[1] : ''}】${s[topic][mode === 'sales' && topic === 'intro' ? 1 : 0]}`;
   }
   const facts = key => { const s = GUIDE.subjects[key]; return `${s.name}。${s.material[0]}${s.design[0]}`; };
   function look(current, yaw, pitch, mode) {
@@ -93,7 +93,7 @@ function makeEngine(scene, TOUR, GUIDE) {
     if (/止め|とめ|ストップ|待って/.test(text)) return plain('止めました。');
     const speed = /ゆっくり|そっと/.test(text) ? 'slow' : /速く|早く|さっと|素早/.test(text) ? 'fast' : null;
     if (/名前|あなたは(誰|だれ)|自己紹介/.test(text)) return {reply: 'ご案内役の健（けん）と申します。気になる所は何でも聞いてください。', actions: [], speak: true, by: 'rules'};
-    if (/価格|値段|費用|いくら|坪|平米|面積|広さ|間取り図/.test(text)) return plain('価格や広さなどは、担当者に確認してご案内します。');
+    if (/価格|値段|費用|いくら|坪|平米|面積|広さ|間取り図/.test(text)) return plain('この内覧は画像をもとにしたサンプルです。価格や寸法は分かりませんが、家具との位置関係は一緒に見てみましょう。');
     for (const [topic, , pattern] of TOPICS) {
       if (!pattern.test(text)) continue;
       let move = [], view = current;
